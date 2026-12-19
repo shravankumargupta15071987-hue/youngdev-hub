@@ -7,54 +7,95 @@ export default {
 
     const headers = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Content-Type": "application/json"
     };
+
+    const json = (data, status = 200) =>
+      new Response(JSON.stringify(data), { status, headers });
 
     if (request.method === "OPTIONS") {
       return new Response(null, { headers });
     }
 
-    if (url.pathname === "/") {
-      return Response.json({
-        name: "YoungDev Hub API",
-        status: "online",
-        version: "1.0.0"
-      }, { headers });
+    if (request.method !== "GET") {
+      return json({ success: false, error: "Method not allowed" }, 405);
     }
 
-    if (url.pathname === "/health") {
-      try {
-        if (!env.DATABASE_URL) {
-          throw new Error("DATABASE_URL is not configured");
-        }
+    try {
+      if (!env.DATABASE_URL) {
+        return json({ success: false, error: "Database not configured" }, 503);
+      }
 
-        const sql = neon(env.DATABASE_URL);
-        const result = await sql`SELECT 1 AS connected`;
+      const sql = neon(env.DATABASE_URL);
 
-        return Response.json({
+      if (url.pathname === "/") {
+        return json({
+          name: "YoungDev Hub API",
+          status: "online",
+          version: "1.1.0"
+        });
+      }
+
+      if (url.pathname === "/health") {
+        await sql`SELECT 1`;
+        return json({
           status: "healthy",
           api: "online",
-          database: result[0].connected === 1
-            ? "connected"
-            : "error",
-          timestamp: new Date().toISOString()
-        }, { headers });
-
-      } catch (error) {
-        return Response.json({
-          status: "error",
-          api: "online",
-          database: "disconnected",
-          message: "Database connection failed. Check server configuration."
-        }, { status: 503, headers });
+          database: "connected"
+        });
       }
-    }
 
-    return Response.json({
-      success: false,
-      error: "Route not found"
-    }, { status: 404, headers });
+      if (url.pathname === "/api/projects") {
+        const projects = await sql`
+          SELECT id, title, slug, category, description,
+                 tagline, version, tech_stack, visit_url,
+                 apk_url, featured, created_at
+          FROM projects
+          WHERE status = 'published'
+          ORDER BY featured DESC, created_at DESC
+        `;
+
+        return json({
+          success: true,
+          count: projects.length,
+          projects
+        });
+      }
+
+      if (url.pathname.startsWith("/api/projects/")) {
+        const slug = decodeURIComponent(
+          url.pathname.slice("/api/projects/".length)
+        );
+
+        if (!slug) {
+          return json({ success: false, error: "Project slug required" }, 400);
+        }
+
+        const projects = await sql`
+          SELECT id, title, slug, category, description,
+                 tagline, version, tech_stack, visit_url,
+                 apk_url, featured, created_at
+          FROM projects
+          WHERE slug = ${slug} AND status = 'published'
+          LIMIT 1
+        `;
+
+        if (!projects.length) {
+          return json({ success: false, error: "Project not found" }, 404);
+        }
+
+        return json({ success: true, project: projects[0] });
+      }
+
+      return json({ success: false, error: "Route not found" }, 404);
+
+    } catch (error) {
+      return json({
+        success: false,
+        error: "Internal server error"
+      }, 500);
+    }
   }
 };
