@@ -23,27 +23,32 @@ export default {
       return json({ success: false, error: "Method not allowed" }, 405);
     }
 
+    if (url.pathname === "/") {
+      return json({
+        name: "YoungDev Hub API",
+        status: "online",
+        version: "1.1.0"
+      });
+    }
+
+    if (!env.DATABASE_URL) {
+      return json({
+        success: false,
+        error: "Database configuration missing"
+      }, 503);
+    }
+
     try {
-      if (!env.DATABASE_URL) {
-        return json({ success: false, error: "Database not configured" }, 503);
-      }
-
       const sql = neon(env.DATABASE_URL);
-
-      if (url.pathname === "/") {
-        return json({
-          name: "YoungDev Hub API",
-          status: "online",
-          version: "1.1.0"
-        });
-      }
 
       if (url.pathname === "/health") {
         await sql`SELECT 1`;
+
         return json({
           status: "healthy",
           api: "online",
-          database: "connected"
+          database: "connected",
+          version: "1.1.0"
         });
       }
 
@@ -70,7 +75,10 @@ export default {
         );
 
         if (!slug) {
-          return json({ success: false, error: "Project slug required" }, 400);
+          return json({
+            success: false,
+            error: "Project slug required"
+          }, 400);
         }
 
         const projects = await sql`
@@ -82,19 +90,31 @@ export default {
           LIMIT 1
         `;
 
-        if (!projects.length) {
-          return json({ success: false, error: "Project not found" }, 404);
+        if (projects.length === 0) {
+          return json({
+            success: false,
+            error: "Project not found"
+          }, 404);
         }
 
-        return json({ success: true, project: projects[0] });
+        return json({
+          success: true,
+          project: projects[0]
+        });
       }
 
-      return json({ success: false, error: "Route not found" }, 404);
+      return json({
+        success: false,
+        error: "Route not found"
+      }, 404);
 
-} catch (error) {
-  console.error("YOUNGDEV HUB API ERROR:", error);
-  return json({ success: false, error: "Internal server error" }, 500);
-}
+    } catch (error) {
+      console.error("YOUNGDEV HUB API ERROR:", error);
+
+      return json({
+        success: false,
+        error: "Internal server error"
+      }, 500);
     }
   }
 };
