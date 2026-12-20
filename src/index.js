@@ -82,9 +82,10 @@ export default {
         }
 
         const projects = await sql`
-          SELECT id, title, slug, category, description,
-                 tagline, version, tech_stack, visit_url,
-                 apk_url, featured, created_at
+SELECT id, title, slug, category,
+       description_md AS description,
+       tagline, version, tech_stack, visit_url,
+       apk_url, featured, created_at
           FROM projects
           WHERE slug = ${slug} AND status = 'published'
           LIMIT 1
