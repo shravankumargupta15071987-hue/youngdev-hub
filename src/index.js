@@ -108,13 +108,20 @@ export default {
         error: "Route not found"
       }, 404);
 
-    } catch (error) {
-      console.error("YOUNGDEV HUB API ERROR:", error);
+} catch (error) {
+  console.error("YOUNGDEV HUB API ERROR DETAILS:", JSON.stringify({
+    name: error?.name,
+    message: error?.message,
+    code: error?.code,
+    detail: error?.detail,
+    hint: error?.hint,
+    position: error?.position
+  }));
 
-      return json({
-        success: false,
-        error: "Internal server error"
-      }, 500);
-    }
+  return json({
+    success: false,
+    error: "Internal server error"
+  }, 500);
+}
   }
 };
