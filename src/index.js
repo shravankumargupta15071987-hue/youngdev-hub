@@ -55,8 +55,11 @@ export default {
         const projects = await sql`
           SELECT id, title, slug, category,
                  description_md AS description,
-                 tagline, version, tech_stack, visit_url,
-                 apk_url, featured, created_at
+                 tagline, version, tech_stack,
+                 live_url AS visit_url,
+                 apk_url, cover_url, screenshots_json,
+                 apk_downloads, views,
+                 featured, created_at
           FROM projects
           WHERE status = 'published'
           ORDER BY featured DESC, created_at DESC
@@ -84,8 +87,11 @@ export default {
         const projects = await sql`
           SELECT id, title, slug, category,
                  description_md AS description,
-                 tagline, version, tech_stack, visit_url,
-                 apk_url, featured, created_at
+                 tagline, version, tech_stack,
+                 live_url AS visit_url,
+                 apk_url, cover_url, screenshots_json,
+                 apk_downloads, views,
+                 featured, created_at
           FROM projects
           WHERE slug = ${slug} AND status = 'published'
           LIMIT 1
