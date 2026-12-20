@@ -1,4 +1,3 @@
-
 import { neon } from "@neondatabase/serverless";
 
 export default {
@@ -54,7 +53,8 @@ export default {
 
       if (url.pathname === "/api/projects") {
         const projects = await sql`
-          SELECT id, title, slug, category, description,
+          SELECT id, title, slug, category,
+                 description_md AS description,
                  tagline, version, tech_stack, visit_url,
                  apk_url, featured, created_at
           FROM projects
@@ -82,10 +82,10 @@ export default {
         }
 
         const projects = await sql`
-SELECT id, title, slug, category,
-       description_md AS description,
-       tagline, version, tech_stack, visit_url,
-       apk_url, featured, created_at
+          SELECT id, title, slug, category,
+                 description_md AS description,
+                 tagline, version, tech_stack, visit_url,
+                 apk_url, featured, created_at
           FROM projects
           WHERE slug = ${slug} AND status = 'published'
           LIMIT 1
@@ -109,20 +109,21 @@ SELECT id, title, slug, category,
         error: "Route not found"
       }, 404);
 
-} catch (error) {
-  console.error("YOUNGDEV HUB API ERROR DETAILS:", JSON.stringify({
-    name: error?.name,
-    message: error?.message,
-    code: error?.code,
-    detail: error?.detail,
-    hint: error?.hint,
-    position: error?.position
-  }));
+    } catch (error) {
+      console.error("YOUNGDEV HUB API ERROR DETAILS:", JSON.stringify({
+        path: url.pathname,
+        name: error?.name,
+        message: error?.message,
+        code: error?.code,
+        detail: error?.detail,
+        hint: error?.hint,
+        position: error?.position
+      }));
 
-  return json({
-    success: false,
-    error: "Internal server error"
-  }, 500);
-}
+      return json({
+        success: false,
+        error: "Internal server error"
+      }, 500);
+    }
   }
 };
