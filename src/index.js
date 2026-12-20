@@ -91,11 +91,10 @@ export default {
 
       return json({ success: false, error: "Route not found" }, 404);
 
-    } catch (error) {
-      return json({
-        success: false,
-        error: "Internal server error"
-      }, 500);
+} catch (error) {
+  console.error("YOUNGDEV HUB API ERROR:", error);
+  return json({ success: false, error: "Internal server error" }, 500);
+}
     }
   }
 };
