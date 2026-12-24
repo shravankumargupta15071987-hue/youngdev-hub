@@ -1,135 +1,97 @@
-import { neon } from "@neondatabase/serverless";
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-
-    const headers = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-      "Content-Type": "application/json"
-    };
-
-    const json = (data, status = 200) =>
-      new Response(JSON.stringify(data), { status, headers });
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers });
+// Public CORS + no-store headers
+function buildHeaders(request, env, isAdminRoute) {
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (isAdminRoute) {
+    headers["Cache-Control"] = "no-store";
+    const origin = request.headers.get("Origin");
+    if (origin && isAllowedAdminOrigin(origin, env)) {
+      headers["Access-Control-Allow-Origin"] = origin;
+      headers["Access-Control-Allow-Methods"] = ADMIN_CORS_METHODS;
+      headers["Access-Control-Allow-Headers"] = ALLOWED_HEADERS;
+      headers["Vary"] = "Origin";
     }
+  } else {
+    headers["Access-Control-Allow-Origin"] = "*";
+    headers["Access-Control-Allow-Methods"] = PUBLIC_CORS_METHODS;
+    headers["Access-Control-Allow-Headers"] = ALLOWED_HEADERS;
+    headers["Cache-Control"] = "no-store";
+  }
+  return headers;
+}
 
-    if (request.method !== "GET") {
-      return json({ success: false, error: "Method not allowed" }, 405);
-    }
+function sanitizeHttpUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const candidate =
+    !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) &&
+    /^([a-z0-9-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(trimmed)
+      ? `https://${trimmed}`
+      : trimmed;
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  return parsed.toString();
+}
 
-    if (url.pathname === "/") {
-      return json({
-        name: "YoungDev Hub API",
-        status: "online",
-        version: "1.1.0"
-      });
-    }
-
-    if (!env.DATABASE_URL) {
-      return json({
-        success: false,
-        error: "Database configuration missing"
-      }, 503);
-    }
-
-    try {
-      const sql = neon(env.DATABASE_URL);
-
-      if (url.pathname === "/health") {
-        await sql`SELECT 1`;
-
-        return json({
-          status: "healthy",
-          api: "online",
-          database: "connected",
-          version: "1.1.0"
-        });
-      }
-
-      if (url.pathname === "/api/projects") {
-        const projects = await sql`
-          SELECT id, title, slug, category,
-                 description_md AS description,
-                 tagline, version, tech_stack,
-                 live_url AS visit_url,
-                 apk_url, cover_url, screenshots_json,
-                 apk_downloads, views,
-                 featured, created_at
-          FROM projects
-          WHERE status = 'published'
-          ORDER BY featured DESC, created_at DESC
-        `;
-
-        return json({
-          success: true,
-          count: projects.length,
-          projects
-        });
-      }
-
-      if (url.pathname.startsWith("/api/projects/")) {
-        const slug = decodeURIComponent(
-          url.pathname.slice("/api/projects/".length)
-        );
-
-        if (!slug) {
-          return json({
-            success: false,
-            error: "Project slug required"
-          }, 400);
-        }
-
-        const projects = await sql`
-          SELECT id, title, slug, category,
-                 description_md AS description,
-                 tagline, version, tech_stack,
-                 live_url AS visit_url,
-                 apk_url, cover_url, screenshots_json,
-                 apk_downloads, views,
-                 featured, created_at
-          FROM projects
-          WHERE slug = ${slug} AND status = 'published'
-          LIMIT 1
-        `;
-
-        if (projects.length === 0) {
-          return json({
-            success: false,
-            error: "Project not found"
-          }, 404);
-        }
-
-        return json({
-          success: true,
-          project: projects[0]
-        });
-      }
-
-      return json({
-        success: false,
-        error: "Route not found"
-      }, 404);
-
-    } catch (error) {
-      console.error("YOUNGDEV HUB API ERROR DETAILS:", JSON.stringify({
-        path: url.pathname,
-        name: error?.name,
-        message: error?.message,
-        code: error?.code,
-        detail: error?.detail,
-        hint: error?.hint,
-        position: error?.position
-      }));
-
-      return json({
-        success: false,
-        error: "Internal server error"
-      }, 500);
+function pickFirstDefined(obj, keys) {
+  if (!obj || typeof obj !== "object") return { present: false, value: undefined };
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined) {
+      return { present: true, value: obj[key] };
     }
   }
-};
+  return { present: false, value: undefined };
+}
+
+// GET /api/projects
+const projects = await sql`
+  SELECT id, title, slug, category,
+         description_md AS description,
+         tagline, version, tech_stack,
+         COALESCE(live_url, '') AS visit_url,
+         COALESCE(apk_url, '') AS apk_url,
+         COALESCE(cover_url, '') AS cover_url,
+         screenshots_json,
+         apk_downloads, views,
+         featured, created_at
+  FROM projects
+  WHERE status = 'published'
+  ORDER BY featured DESC, created_at DESC
+`;
+return json({ success: true, count: projects.length, projects });
+
+// GET /api/releases (includes cover_url & image_url with fallback to matching project cover_url)
+rows = await sql`
+  SELECT r.id, r.app_name AS "appName", r.version, r.tag_name AS "tagName",
+         r.release_notes AS "releaseNotes", r.download_url AS "downloadUrl",
+         COALESCE(NULLIF(r.cover_url, ''), NULLIF(p.cover_url, ''), '') AS cover_url,
+         COALESCE(NULLIF(r.cover_url, ''), NULLIF(p.cover_url, ''), '') AS image_url,
+         r.file_size_bytes AS "fileSizeBytes", r.source,
+         r.published_at AS "publishedAt"
+  FROM app_releases r
+  LEFT JOIN LATERAL (
+    SELECT cover_url
+    FROM projects
+    WHERE NULLIF(r.download_url, '') IS NOT NULL
+      AND apk_url = r.download_url
+      AND NULLIF(cover_url, '') IS NOT NULL
+    ORDER BY updated_at DESC
+    LIMIT 1
+  ) p ON TRUE
+  WHERE r.published = TRUE
+  ORDER BY r.published_at DESC
+`;
+return json({ success: true, count: rows.length, releases: rows });
+
+// POST /api/admin/projects — accepts apkUrl / apk_url / downloadUrl / download_url / releaseUrl / release_url
+const imageField = pickFirstDefined(body, ["imageUrl", "cover_url", "coverUrl", "image_url"]);
+const githubField = pickFirstDefined(body, ["githubUrl", "github_url"]);
+const liveField = pickFirstDefined(body, ["liveUrl", "live_url", "visit_url", "visitUrl"]);
+const apkField = pickFirstDefined(body, ["apkUrl", "apk_url", "downloadUrl", "download_url", "releaseUrl", "release_url"]);
